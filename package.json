@@ -16,7 +16,7 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.120.0",
+    "@supabase/supabase-js": "^2.121.0",
     "axios": "^1.22.0",
     "axios-retry": "^4.5.0",
     "cors": "^2.8.6",
@@ -25,12 +25,12 @@
     "express-rate-limit": "^8.7.6",
     "google-auth-library": "^10.9.1",
     "ioredis": "^5.11.1",
-    "mongodb": "^7.10.0",
+    "mongodb": "^7.10.1",
     "node-cache": "^5.1.2",
     "openai": "^6.49.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-router": "7.18.7",
+    "react-router": "7.18.8",
     "uuid": "^13.0.2"
   },
   "devDependencies": {
@@ -45,7 +45,7 @@
     "husky": "^9.1.7",
     "monaco-editor": "^0.55.1",
     "nodemon": "^3.1.14",
-    "react-router-dom": "^7.18.7",
+    "react-router-dom": "^7.18.8",
     "ts-node": "^10.9.2",
     "typescript": "~6.0.2",
     "vitest": "^4.1.11"
