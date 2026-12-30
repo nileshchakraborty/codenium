@@ -267,7 +267,7 @@ const SolutionModal: React.FC<SolutionModalProps> = ({ isOpen, onClose, solution
         if (solution?.title) {
             setTutorMessages([{
                 role: 'assistant',
-                content: `Hi! I'm your AI Tutor. I can help you understand **${solution.title}**. Ask me about the brute force approach, time complexity, or for a hint!`
+                content: `How can I help with ${solution.title}? Ask for a complete approach, a code review, or step-by-step guidance.`
             }]);
         }
     }, [solution?.title]);
@@ -298,6 +298,7 @@ const SolutionModal: React.FC<SolutionModalProps> = ({ isOpen, onClose, solution
     }, [activeTab, isOpen, slug, logEvent]);
 
     // eslint-disable-next-line sonarjs/cognitive-complexity
+    const testedCode = React.useRef<string>("");
     const handleRunCode = async () => {
         if (!slug) return;
 
@@ -308,6 +309,7 @@ const SolutionModal: React.FC<SolutionModalProps> = ({ isOpen, onClose, solution
             isCustom: !!(customTestCase && customTestCase.input && runOnlyCustom)
         });
 
+        testedCode.current = code;
         setIsRunning(true);
         setOutput('Running code...');
         setDebugLogs(''); // Clear previous debug logs
@@ -1191,6 +1193,11 @@ const SolutionModal: React.FC<SolutionModalProps> = ({ isOpen, onClose, solution
                 <TutorChat
                     slug={slug}
                     problemTitle={solution.title}
+                    editor={JSON.stringify({
+                        language,
+                        lastTest: testedCode.current === code ? runResults.find(result => !result.passed) || runResults[0] : undefined,
+                        code: code.slice(0, 2300)
+                    }).slice(0, 3400)}
                     messages={tutorMessages}
                     setMessages={setTutorMessages}
                 />

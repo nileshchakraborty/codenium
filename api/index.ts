@@ -1,3 +1,6 @@
+import { EventType } from '@ag-ui/core';
+import { answerSchema, answerText, recentHistory, tutorKinds } from '../shared/tutor';
+import { z } from 'zod';
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
@@ -442,7 +445,7 @@ app.get('/api/system-design/solutions/:slug', async (req, res) => {
     }
 });
 
-async function handleSystemDesignChat(slug: string, message: string, history: any[]) {
+async function handleSystemDesignChat(slug: string, message: string, history: any[], canvas: string[] = [], review = "") {
     const problem = await systemDesignRepo.getProblemBySlug(slug);
     const solution = await systemDesignRepo.getSolution(slug);
     
@@ -471,10 +474,70 @@ async function handleSystemDesignChat(slug: string, message: string, history: an
     }
 
     const desc = contextParts.length > 0 ? contextParts.join('\n\n') : "System Design Problem";
-    const systemPrompt = "You are a System Design Expert and Tutor. Help the user design a scalable system. Focus on requirements, high-level architecture, data models, and API design. Be Socratic but helpful. Guide them through the thought process rather than giving immediate answers. Reference specific requirements or constraints from the provided context.";
-
-    return aiService.answerQuestion(title, desc, history || [], message, systemPrompt);
+    const systemPrompt = 'Teach system design. For broad questions cover assumptions, requirements, one request flow, trade-offs and failure scenarios in 400–600 words. Only text labels are visible. Ask about uncertain connections. Use the latest review if relevant.';
+    const context = JSON.stringify({ canvas, review, description: desc });
+    return aiService.answerQuestion(title, context, history || [], message, systemPrompt);
 }
+
+const runInput = z.object({
+    threadId: z.string().min(1).max(180),
+    runId: z.string().min(1).max(100),
+    messages: z.array(z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(4000)
+    })).min(1).max(9)
+});
+
+const tutorState = z.object({
+    kind: z.enum(tutorKinds),
+    slug: z.string().min(1).max(160),
+    editor: z.string().max(3500).default(''),
+    labels: z.array(z.string().max(100)).max(40).default([]),
+    review: z.string().max(1600).default('')
+});
+
+app.post('/api/ai/run', requireAuth, async (req, res) => {
+    const input = runInput.safeParse(req.body);
+    const state = tutorState.safeParse(req.body?.state);
+    if (!input.success || !state.success) return res.status(400).json({ error: 'Invalid tutor input' });
+    const { threadId, runId, messages } = input.data;
+    const last = messages[messages.length - 1];
+    if (last?.role !== 'user' || typeof last.content !== 'string' || !last.content.trim()) {
+        return res.status(400).json({ error: 'A question is required' });
+    }
+    const { kind, slug, labels, review, editor } = state.data;
+    if (kind === 'review' && !labels.some(label => label.trim())) {
+        return res.status(400).json({ error: 'Add component labels first' });
+    }
+    const history = recentHistory(messages.slice(0, -1).flatMap(m =>
+        (m.role === 'assistant' || m.role === 'user') && typeof m.content === 'string'
+            ? [{ role: m.role, content: m.content }] : []));
+    const messageId = crypto.randomUUID();
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+    const send = (event: object) => res.write('data: ' + JSON.stringify(event) + '\n\n');
+    send({ type: EventType.RUN_STARTED, threadId, runId });
+    try {
+        const result = await (async () => {
+            if (kind === 'coding') return problemService.chatWithTutor(slug, history, last.content, editor);
+            if (kind === 'design') return handleSystemDesignChat(slug, last.content, history, labels, review);
+            const problem = await systemDesignRepo.getProblemBySlug(slug);
+            if (!problem) throw new Error('Unknown design');
+            return aiService.analyzeDesign(problem.title, problem.description, labels, problem.expectedComponents);
+        })();
+        if (result.error) throw new Error('Provider failed');
+        const answer = answerSchema.parse(result.answer);
+        send({ type: EventType.TEXT_MESSAGE_START, messageId, role: 'assistant' });
+        send({ type: EventType.TEXT_MESSAGE_CONTENT, messageId, delta: answerText(answer) });
+        send({ type: EventType.TEXT_MESSAGE_END, messageId });
+        send({ type: EventType.CUSTOM, name: 'tutor.answer', value: { messageId, answer } });
+        send({ type: EventType.RUN_FINISHED, threadId, runId });
+    } catch (error) {
+        const limited = (error as { status?: number })?.status === 429;
+        console.error('Tutor request failed', kind, (error as Error).name, (error as any)?.status);
+        send({ type: EventType.RUN_ERROR, message: limited ? 'AI usage limit reached. Try again later.' : 'Unable to complete this answer. Please retry.' });
+    }
+    res.end();
+});
 
 app.post('/api/system-design/ai/chat', requireAuth, async (req, res) => {
     try {

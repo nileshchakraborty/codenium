@@ -1,23 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
 
-import { TutorAPI } from '../models/api';
+import { askTutor } from '../services/tutor';
+import { TutorAnswer } from './TutorAnswer';
+import type { TutorMessage as Message } from '../../../shared/tutor';
 import { Send, Bot, User, Loader2 } from 'lucide-react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
-
-interface Message {
-    role: 'user' | 'assistant';
-    content: string;
-}
 
 interface TutorChatProps {
     slug: string;
     problemTitle: string;
+    editor?: string;
     messages: Message[];
     setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
 }
 
-const TutorChat: React.FC<TutorChatProps> = ({ slug, messages, setMessages }) => {
+const TutorChat: React.FC<TutorChatProps> = ({ slug, editor, messages, setMessages }) => {
     const [inputValue, setInputValue] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -30,33 +26,16 @@ const TutorChat: React.FC<TutorChatProps> = ({ slug, messages, setMessages }) =>
         scrollToBottom();
     }, [messages]);
 
-    const handleSendMessage = async () => {
-        if (!inputValue.trim() || isLoading) return;
-
-        const userMsg = inputValue.trim();
-        setInputValue('');
-        setMessages(prev => [...prev, { role: 'user', content: userMsg }]);
+    const handleSendMessage = async (question = inputValue) => {
+        const userMsg = question.trim();
+        if (!userMsg || isLoading) return;
+        const history = messages[messages.length - 1]?.retry === userMsg ? messages.slice(0, -2) : messages;
+        setMessages([...history, { role: 'user', content: userMsg }]);
+        if (question === inputValue) setInputValue('');
         setIsLoading(true);
-
         try {
-            // Prepare history for API (excluding the initial greeting if it wasn't from API context, but let's keep it simple)
-            // The backend expects specific history format.
-            // We'll send the conversation excluding the very last user message which is 'message' param
-            // actually, let's send previous messages as history.
-
-            const history = messages.map(m => ({ role: m.role, content: m.content }));
-
-
-            // Use Centralized API
-            const res = await TutorAPI.chat(slug, userMsg, history);
-
-            if (res.response) {
-                setMessages(prev => [...prev, { role: 'assistant', content: res.response || '' }]);
-            } else if (res.error) {
-                setMessages(prev => [...prev, { role: 'assistant', content: `Error: ${res.error}` }]);
-            }
-        } catch {
-            setMessages(prev => [...prev, { role: 'assistant', content: "Sorry, I couldn't reach the AI server." }]);
+            const reply = await askTutor({ kind: 'coding', slug, editor }, userMsg, history);
+            setMessages(prev => [...prev, reply]);
         } finally {
             setIsLoading(false);
         }
@@ -67,30 +46,6 @@ const TutorChat: React.FC<TutorChatProps> = ({ slug, messages, setMessages }) =>
             e.preventDefault();
             handleSendMessage();
         }
-    };
-
-    // Helper to render markdown-like content (simple approach for now)
-    const renderContent = (content: string) => {
-        // Split by code blocks
-        const parts = content.split(/(```[\s\S]*?```)/g);
-
-        return parts.map((part, index) => {
-            if (part.startsWith('```')) {
-                const match = part.match(/```(\w*)\n([\s\S]*)```/);
-                const language = match ? match[1] : 'text';
-                const code = match ? match[2] : part.slice(3, -3);
-
-                return (
-                    <div key={index} className="my-2 rounded-md overflow-hidden text-xs">
-                        <SyntaxHighlighter language={language} style={vscDarkPlus} PreTag="div">
-                            {code.trim()}
-                        </SyntaxHighlighter>
-                    </div>
-                );
-            }
-            // Basic bold/italic parsing could go here, or just whitespace
-            return <div key={index} className="whitespace-pre-wrap">{part}</div>;
-        });
     };
 
     return (
@@ -111,7 +66,7 @@ const TutorChat: React.FC<TutorChatProps> = ({ slug, messages, setMessages }) =>
                             ? 'bg-indigo-600 text-white rounded-tr-none'
                             : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-tl-none border border-slate-200 dark:border-slate-700 shadow-sm'
                             }`}>
-                            {renderContent(msg.content)}
+                            <TutorAnswer message={msg} busy={isLoading} onAction={idx === messages.length - 1 ? handleSendMessage : undefined} />
                         </div>
                     </div>
                 ))}
@@ -140,7 +95,7 @@ const TutorChat: React.FC<TutorChatProps> = ({ slug, messages, setMessages }) =>
                         className="flex-1 bg-transparent text-slate-800 dark:text-slate-200 placeholder-slate-400 dark:placeholder-slate-500 text-sm resize-none focus:outline-none py-2"
                     />
                     <button
-                        onClick={handleSendMessage}
+                        onClick={() => handleSendMessage()}
                         disabled={!inputValue.trim() || isLoading}
                         className="p-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >

@@ -1,15 +1,11 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import TutorChat from '../TutorChat';
-import { TutorAPI } from '../../models/api';
+import { askTutor } from '../../services/tutor';
 import { act } from 'react';
 
 // Mock dependencies
-vi.mock('../../models/api', () => ({
-    TutorAPI: {
-        chat: vi.fn()
-    }
-}));
+vi.mock('../../services/tutor', () => ({ askTutor: vi.fn() }));
 
 // Mock scrollIntoView
 window.HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -55,8 +51,8 @@ describe('TutorChat', () => {
             }
         });
 
-        const mockResponse = { response: 'Sure, I can help.' };
-        (TutorAPI.chat as Mock).mockResolvedValue(mockResponse);
+        const mockResponse = { role: 'assistant', content: 'Sure, I can help.' };
+        (askTutor as Mock).mockResolvedValue(mockResponse);
 
         render(<TutorChat {...defaultProps} setMessages={setMessages} />);
 
@@ -71,7 +67,7 @@ describe('TutorChat', () => {
         });
 
         // Verify API call
-        expect(TutorAPI.chat).toHaveBeenCalledWith('two-sum', 'How do I solve this?', []);
+        expect(askTutor).toHaveBeenCalledWith({ kind: 'coding', slug: 'two-sum', editor: undefined }, 'How do I solve this?', []);
 
         // Verify optimistic update (user message) and response (bot)
         // Note: Logic in component calls setMessages(prev => ...) twice.
@@ -82,7 +78,7 @@ describe('TutorChat', () => {
     it('handles API error', async () => {
         const setMessages = vi.fn();
         const mockResponse = { error: 'Service Unavailable' };
-        (TutorAPI.chat as Mock).mockResolvedValue(mockResponse);
+        (askTutor as Mock).mockResolvedValue(mockResponse);
 
         render(<TutorChat {...defaultProps} setMessages={setMessages} />);
 
@@ -98,9 +94,9 @@ describe('TutorChat', () => {
         // but verifying it's called twice implies flow completion.
     });
 
-    it('handles network throw', async () => {
+    it('handles a retryable network failure', async () => {
         const setMessages = vi.fn();
-        (TutorAPI.chat as Mock).mockRejectedValue(new Error('Network Fail'));
+        (askTutor as Mock).mockResolvedValue({ role: 'assistant', content: 'Network Fail', retry: 'Help' });
 
         render(<TutorChat {...defaultProps} setMessages={setMessages} />);
 
@@ -121,13 +117,13 @@ describe('TutorChat', () => {
 
         // Mock handleSendMessage internal via spy? 
         // Easier to just check API call again.
-        (TutorAPI.chat as Mock).mockResolvedValue({});
+        (askTutor as Mock).mockResolvedValue({});
 
         await act(async () => {
             fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', charCode: 13 });
         });
 
-        expect(TutorAPI.chat).toHaveBeenCalled();
+        expect(askTutor).toHaveBeenCalled();
     });
 
     it('does not send empty message', async () => {
@@ -139,7 +135,7 @@ describe('TutorChat', () => {
             fireEvent.click(button);
         });
 
-        expect(TutorAPI.chat).not.toHaveBeenCalled();
+        expect(askTutor).not.toHaveBeenCalled();
     });
 
     it('renders code blocks', () => {
@@ -162,13 +158,13 @@ describe('TutorChat', () => {
 
         // Shift+Enter should not submit
         fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
-        expect(TutorAPI.chat).not.toHaveBeenCalled();
+        expect(askTutor).not.toHaveBeenCalled();
     });
 
     it('disables input while loading', async () => {
         const setMessages = vi.fn();
         let resolveChat: (value: unknown) => void;
-        (TutorAPI.chat as Mock).mockImplementation(() => new Promise(r => { resolveChat = r; }));
+        (askTutor as Mock).mockImplementation(() => new Promise(r => { resolveChat = r; }));
 
         render(<TutorChat {...defaultProps} setMessages={setMessages} />);
         const input = screen.getByPlaceholderText('Ask a question...');
@@ -206,7 +202,7 @@ describe('TutorChat', () => {
     it('prevents sending while already loading', async () => {
         const setMessages = vi.fn();
         let resolveChat: (value: unknown) => void;
-        (TutorAPI.chat as Mock).mockImplementation(() => new Promise(r => { resolveChat = r; }));
+        (askTutor as Mock).mockImplementation(() => new Promise(r => { resolveChat = r; }));
 
         render(<TutorChat {...defaultProps} setMessages={setMessages} />);
         const input = screen.getByPlaceholderText('Ask a question...');
@@ -226,7 +222,7 @@ describe('TutorChat', () => {
         });
 
         // Should only have called once (first message)
-        expect(TutorAPI.chat).toHaveBeenCalledTimes(1);
+        expect(askTutor).toHaveBeenCalledTimes(1);
 
         await act(async () => {
             resolveChat!({ response: 'Done' });
@@ -245,7 +241,7 @@ describe('TutorChat', () => {
     it('handles response with error message', async () => {
         const setMessages = vi.fn();
         // API returns error in response object
-        (TutorAPI.chat as Mock).mockResolvedValue({ error: 'Rate limit exceeded' });
+        (askTutor as Mock).mockResolvedValue({ error: 'Rate limit exceeded' });
 
         render(<TutorChat {...defaultProps} setMessages={setMessages} />);
         const input = screen.getByPlaceholderText('Ask a question...');

@@ -30,11 +30,11 @@ export class ProblemService {
         return this.aiService.explainSolution(code, title);
     }
 
-    async chatWithTutor(slug: string, history: any[], message: string, _code?: string) {
+    async chatWithTutor(slug: string, history: any[], message: string, code?: string) {
         // 1. Get Problem Context
         const problem = await this.problemRepo.getProblemBySlug(slug);
         const title = problem ? problem.title : "Unknown Problem";
-        const desc = `LeetCode problem ${title}`;
+        const desc = (problem?.description || title).slice(0, 2500) + (code ? "\nEditor context: " + code.slice(0, 3400) : "");
 
         // 2. Pass to AI
         return this.aiService.answerQuestion(title, desc, history, message);

@@ -25,13 +25,9 @@ import { useTheme } from '../../../frontend/src/context/useTheme';
 import { useAuth } from '../../../frontend/src/context/AuthContextDefinition';
 import { SignInGate } from '../../../frontend/src/components/SignInGate';
 import { AuthUnlockModal } from '../../../frontend/src/components/AuthUnlockModal';
-import { JobService } from '../../../frontend/src/services/JobService';
-
-
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
-}
+import { askTutor } from '../../../frontend/src/services/tutor';
+import { TutorAnswer } from '../../../frontend/src/components/TutorAnswer';
+import type { TutorMessage as Message } from '../../../shared/tutor';
 
 interface SystemDesignPlaygroundProps {
   problem: Problem;
@@ -77,10 +73,9 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
   // Excalidraw analysis state
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [excalidrawAPI, setExcalidrawAPI] = useState<any>(null);
-  const [analysisFeedback, setAnalysisFeedback] = useState<string | null>(null);
+  const [analysisFeedback, setAnalysisFeedback] = useState<Message | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [showAnalysisPanel, setShowAnalysisPanel] = useState(false);
-  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authFeatureName, setAuthFeatureName] = useState('');
@@ -139,9 +134,8 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
   }, [activeTab, solution, loadingSolution, errorLoadingSolution, problem.slug]);
 
 
-  const handleSendMessage = async () => {
-    if (!inputValue.trim()) return;
-    
+  const handleSendMessage = async (question = inputValue) => {
+    if (!question.trim() || isAiThinking) return;
     // Auth check
     if (!accessToken) {
       // This should be handled by the SignInGate wrapping the tab, 
@@ -150,34 +144,18 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
       return;
     }
 
-    const userMsg = inputValue;
-    setMessages(prev => [...prev, { role: 'user', content: userMsg }]);
-    setInputValue('');
+    const userMsg = question.trim();
+    const history = messages[messages.length - 1]?.retry === userMsg ? messages.slice(0, -2) : messages;
+    setMessages([...history, { role: 'user', content: userMsg }]);
+    if (question === inputValue) setInputValue('');
     setIsAiThinking(true);
-
     try {
-      const history = messages.map(m => ({ role: m.role, content: m.content }));
-      
-      const res = await JobService.submitAndPoll<{ response?: string; error?: string }>('system_design_chat', {
-        slug: problem.slug,
-        message: userMsg,
-        history: history
-      });
-      
-      if (res.error) {
-         throw new Error(res.error);
-      }
-
-      setMessages(prev => [...prev, { role: 'assistant', content: res.response || '' }]);
-    } catch (err: unknown) {
-      console.error('AI Chat Error:', err);
-      let errorMessage = "Sorry, I encountered an error. Please try again.";
-      if (err instanceof Error) {
-        if (err.message && (err.message.includes("AUTH_REQUIRED") || err.message.includes("Invalid token"))) {
-            errorMessage = "Session expired. Please log in again.";
-        }
-      }
-      setMessages(prev => [...prev, { role: 'assistant', content: errorMessage }]);
+      const reply = await askTutor({
+        kind: 'design', slug: problem.slug,
+        labels: getCanvasTextElements().slice(0, 40).map(label => label.slice(0, 100)),
+        review: analysisFeedback?.answer ? analysisFeedback.content.slice(0, 1600) : ''
+      }, userMsg, history);
+      setMessages(prev => [...prev, reply]);
     } finally {
       setIsAiThinking(false);
     }
@@ -217,7 +195,7 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
 
     const textElements = getCanvasTextElements();
     if (textElements.length === 0) {
-      setAnalysisFeedback('Draw some components on the canvas first! Add text labels for your architecture components (e.g., "Load Balancer", "Database", "Cache").');
+      setAnalysisFeedback({ role: 'assistant', content: 'Add text labels to your design first, such as Load Balancer or Database.' });
       setShowAnalysisPanel(true);
       return;
     }
@@ -225,43 +203,20 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
     setAnalysisLoading(true);
     setShowAnalysisPanel(true);
     try {
-      const res = await JobService.submitAndPoll<{ content?: string; error?: string }>('system_design_analyze', {
-        canvasElements: textElements,
-        problemTitle: problem.title,
-        problemDescription: problem.description,
-        expectedComponents: problem.expectedComponents,
-      });
-
-      if (res.error) {
-         throw new Error(res.error);
+      const review = await askTutor({
+        kind: 'review', slug: problem.slug,
+        labels: textElements.slice(0, 40).map(label => label.slice(0, 100))
+      }, 'Review my design');
+      if (review.answer) {
+        review.answer.followUps = ['Ask about this feedback', ...review.answer.followUps.filter(
+          action => !/ask about this feedback/i.test(action)
+        ).slice(0, 2)];
       }
-      
-      setAnalysisFeedback(res.content || 'No feedback available.');
-    } catch (error: unknown) {
-      const errorMessage = error instanceof Error ? error.message : 'Could not connect to the AI service. Ensure the AI provider is accessible.';
-      setAnalysisFeedback(errorMessage);
+      setAnalysisFeedback(review);
     } finally {
       setAnalysisLoading(false);
     }
   }, [getCanvasTextElements, problem, accessToken]);
-
-  // Idle detection: auto-trigger analysis after 30s of no canvas changes
-  const handleCanvasChange = useCallback(() => {
-    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-    idleTimerRef.current = setTimeout(() => {
-      const textElements = getCanvasTextElements();
-      if (textElements.length >= 3) {
-        analyzeDesign();
-      }
-    }, 30000); // 30 seconds
-  }, [getCanvasTextElements, analyzeDesign]);
-
-  // Cleanup idle timer
-  useEffect(() => {
-    return () => {
-      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-    };
-  }, []);
 
   return (
     <div className="system-design-playground">
@@ -630,7 +585,7 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
                             </div>
                           )}
                           <div className={`ai-message-bubble ${m.role === 'user' ? 'ai-message-bubble--user' : 'ai-message-bubble--ai'}`}>
-                            <p>{m.content}</p>
+                            <TutorAnswer message={m} busy={isAiThinking} onAction={i === messages.length - 1 ? handleSendMessage : undefined} />
                           </div>
                           {m.role === 'user' && (
                             <div className="ai-avatar ai-avatar--user">
@@ -668,7 +623,7 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
                       />
                       <button 
                         className="ai-send-btn"
-                        onClick={handleSendMessage}
+                        onClick={() => handleSendMessage()}
                         disabled={!inputValue.trim()}
                       >
                         <Send size={18} />
@@ -704,7 +659,6 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
                 name={problem.title}
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 excalidrawAPI={(api: any) => setExcalidrawAPI(api)}
-                onChange={handleCanvasChange}
                 UIOptions={{
                   canvasActions: {
                     clearCanvas: true,
@@ -781,7 +735,14 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
                       <p>Analyzing your architecture...</p>
                     </div>
                   ) : (
-                    <p className="analysis-feedback-text">{analysisFeedback}</p>
+                    analysisFeedback && <div className="analysis-feedback-text">
+                      <TutorAnswer message={analysisFeedback} busy={isAiThinking || analysisLoading} onAction={question => {
+                        if (analysisFeedback.retry) return analyzeDesign();
+                        setActiveTab('ai');
+                        setShowAnalysisPanel(false);
+                        void handleSendMessage(question);
+                      }} />
+                    </div>
                   )}
                 </div>
               </div>
