@@ -29,3 +29,31 @@ it('uses the actual review instead of a previous chat topic', async () => {
     expect(JSON.stringify(messages)).not.toContain('Earlier unrelated chat');
     expect(create).toHaveBeenCalledTimes(1);
 });
+
+it('recovers from a rejected generation and retains the submitted labels', async () => {
+    respond({ observation: 'Redis tracks drivers.', gap: 'No expiry', improvement: 'Expire stale locations.' });
+    create.mockRejectedValueOnce({ status: 400 });
+    const result = await new OpenAIService().analyzeDesign('Ride sharing', 'Match drivers', ['Redis', 'Rider App', 'Redis']);
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(create.mock.calls[1][0].messages[1].content).submittedLabels).toEqual(['Redis', 'Rider App']);
+    expect(result.answer.summary).toContain('Redis · Rider App');
+});
+
+it('stops after two invalid replies and never retries quotas', async () => {
+    respond({});
+    await expect(new OpenAIService().analyzeDesign('Chat', 'Messaging', ['Queue'])).rejects.toThrow();
+    expect(create).toHaveBeenCalledTimes(2);
+    create.mockReset().mockRejectedValue({ status: 429 });
+    await expect(new OpenAIService().analyzeDesign('Chat', 'Messaging', ['Queue'])).rejects.toMatchObject({ status: 429 });
+    expect(create).toHaveBeenCalledTimes(1);
+});
+
+it('accepts editable components and rejects dangling connections', async () => {
+    const service = new OpenAIService();
+    const graph = { summary: 'Route traffic.', nodes: ['Client', 'Gateway'], edges: [{ from: 0, to: 1 }] };
+    respond(graph);
+    const result = await service.drawDesign('Chat', 'Messaging', 'Share a solution');
+    expect(result.answer.diagram?.nodes).toEqual(graph.nodes);
+    respond({ ...graph, edges: [{ from: 0, to: 5 }] });
+    await expect(service.drawDesign('Chat', 'Messaging', 'Draw a solution')).rejects.toThrow();
+});

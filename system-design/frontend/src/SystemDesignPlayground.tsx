@@ -25,6 +25,7 @@ import { useTheme } from '../../../frontend/src/context/useTheme';
 import { useAuth } from '../../../frontend/src/context/AuthContextDefinition';
 import { SignInGate } from '../../../frontend/src/components/SignInGate';
 import { AuthUnlockModal } from '../../../frontend/src/components/AuthUnlockModal';
+import { drawSolution } from './drawSolution';
 import { askTutor } from '../../../frontend/src/services/tutor';
 import { TutorAnswer } from '../../../frontend/src/components/TutorAnswer';
 import type { TutorMessage as Message } from '../../../shared/tutor';
@@ -155,6 +156,14 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
         labels: getCanvasTextElements().slice(0, 40).map(label => label.slice(0, 100)),
         review: analysisFeedback?.answer ? analysisFeedback.content.slice(0, 1600) : ''
       }, userMsg, history);
+      if (reply.answer?.diagram && excalidrawAPI) {
+        try {
+          drawSolution(excalidrawAPI, reply.answer.diagram);
+          reply.answer.title = 'Drawn on canvas · ' + reply.answer.title;
+        } catch {
+          reply.answer.title = 'Could not draw on the canvas';
+        }
+      }
       setMessages(prev => [...prev, reply]);
     } finally {
       setIsAiThinking(false);
@@ -178,7 +187,7 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
       const elements = excalidrawAPI.getSceneElements();
       return elements
         .filter((el: Record<string, unknown>) => el.type === 'text' && !el.isDeleted)
-        .map((el: Record<string, unknown>) => (el.text as string)?.trim())
+        .map((el: Record<string, unknown>) => String(el.originalText || el.text || "").trim())
         .filter((text: string) => text && text.length > 0);
     } catch {
       return [];
@@ -613,6 +622,9 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
                     <div ref={messagesEndRef} />
                   </div>
                   <div className="ai-input-area">
+                    <button type="button" className="mb-2 rounded-lg px-3 py-1.5 border border-indigo-400/50 text-sm"
+                      disabled={isAiThinking || !excalidrawAPI}
+                      onClick={() => handleSendMessage('Draw a solution on my canvas')}>Draw a solution</button>
                     <div className="ai-input-box">
                       <input 
                         type="text" 

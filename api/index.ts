@@ -475,6 +475,10 @@ async function handleSystemDesignChat(slug: string, message: string, history: an
 
     const desc = contextParts.length > 0 ? contextParts.join('\n\n') : "System Design Problem";
     const systemPrompt = 'Teach system design. For broad questions cover assumptions, requirements, one request flow, trade-offs and failure scenarios in 400–600 words. Only text labels are visible. Ask about uncertain connections. Use the latest review if relevant.';
+    if (aiService.drawDesign && /\b(?:draw|sketch|diagram|share|show|give|provide)\b.{0,50}\b(?:solution|architecture|diagram|design)\b/i.test(message) &&
+        !/\b(?:do not|don.t|without|no diagram|text only|explain only)\b/i.test(message)) {
+        return aiService.drawDesign(title, desc, message);
+    }
     const context = JSON.stringify({ review, canvas, description: desc });
     return aiService.answerQuestion(title, context, history || [], message, systemPrompt);
 }
