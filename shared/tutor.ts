@@ -15,7 +15,8 @@ export const diagramSchema = z.object({
     nodes: z.array(z.string().trim().min(1).max(60)).min(2).max(10),
     edges: z.array(z.object({
         from: z.number().int(),
-        to: z.number().int()
+        to: z.number().int(),
+        caption: z.string().trim().min(1).max(32)
     }).strict()).min(1).max(16)
 }).strict().refine(({ nodes, edges }) => edges.every(({ from, to }) =>
     from >= 0 && to >= 0 && from < nodes.length && to < nodes.length && from !== to

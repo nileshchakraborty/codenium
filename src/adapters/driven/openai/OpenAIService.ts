@@ -136,8 +136,8 @@ export class OpenAIService implements AIService {
 
     private async architectureReply(task: string, data: object, drawing: boolean) {
         const fields = drawing
-            ? 'Return JSON with summary (short explanation), nodes (2 to 10 unique short component names in flow order), edges (1 to 16 objects with zero-based integer from and to indexing nodes). Connect every component. No self links.'
-            : 'Return JSON with three nonempty strings: observation, gap, improvement. Refer to a specific submitted label verbatim. Assess the supplied labels and connections. Never claim labels were omitted or request a diagram. Never invent links. Keep each field under 80 words.';
+            ? 'Return JSON with summary (short explanation), nodes (2 to 10 unique short component names in flow order), edges (1 to 16 objects with zero-based integer from and to indexing nodes plus a required caption string of 1 to 32 characters describing the operation on that arrow). Use a short verb phrase per edge, e.g. "read on miss", "publish event", "return result". Draw branches from the actual caller. Do not chain unrelated components together. Connect every component. No self links.'
+            : 'Return JSON with three strings: observation and improvement must be nonempty. Set gap to an empty string unless a concrete contradiction is visible. Refer to a specific submitted label verbatim. Assess the supplied labels and connections. Never claim labels were omitted or request a diagram. Never invent links. Keep each field under 80 words.';
         const request = {
             model: this.model,
             messages: [
@@ -153,7 +153,7 @@ export class OpenAIService implements AIService {
                 const raw = JSON.parse(result.choices[0].message.content || '{}');
                 if (drawing) return { summary: z.string().trim().min(1).parse(raw.summary), diagram: diagramSchema.parse({ nodes: raw.nodes, edges: raw.edges }) };
                 const field = z.string().trim().min(1);
-                return z.object({ observation: field, gap: field, improvement: field }).refine(review =>
+                return z.object({ observation: field, gap: z.string().trim(), improvement: field }).refine(review =>
                     !/please (provide|share|supply)|no labels (were )?provided|missing canvas labels/i.test(review.observation)
                 ).parse(raw);
             } catch (error) {
@@ -188,7 +188,7 @@ export class OpenAIService implements AIService {
             return [link.from || '?', arrow, link.to || '?', link.caption && '(' + link.caption + ')'].filter(Boolean).join(' ');
         });
         const review = await this.architectureReply(
-            'Review the actual request flow against the requirements. submittedLabels is the inventory. In observation, trace a specific request hop by hop through supplied connections in arrow direction. Use edge captions to distinguish reads, writes, replies and asynchronous events. A double arrow permits both directions, a plain line has unknown direction and ? means an unattached or unnamed endpoint. Never assume a path from label order or visual proximity. If no path is established say so. In gap identify one broken, reversed, disconnected or unverified hop and its impact. In improvement propose a precise change. Distinguish proposed connections from observed ones.',
+            'Review the actual request flow against the requirements. submittedLabels is the inventory. In observation, trace a specific request hop by hop through supplied connections in arrow direction. Use edge captions to distinguish reads, writes, replies and asynchronous events. A double arrow permits both directions, a plain line has unknown direction and ? means an unattached or unnamed endpoint. Never assume a path from label order or visual proximity. If no path is established say so. An arrow can denote a request, a reply, a read, a write or an event. Direction alone never proves an error. Cache → Database can legitimately mean a read-through fetch on miss or a write-through operation. Database → Cache can mean a reply or population. A cache-aside application can also query the database itself. Respect explicit captions. For ambiguous hops give a plausible interpretation conditionally and suggest a clarifying caption. Missing return arrows and omitted details are not proof of failure. Only report a gap when a supplied requirement or caption directly contradicts the design. Otherwise leave gap empty. In improvement suggest one useful validation or refinement.',
             { submittedLabels: labels, connections: evidence, problemTitle, requirements: problemDesc.slice(0, 2400), expectedComponents }, false
         );
         if (!('observation' in review)) throw new Error('Missing review');
@@ -197,8 +197,8 @@ export class OpenAIService implements AIService {
             sections: [
                 { heading: 'Canvas connections', body: evidence.length ? evidence.join('\n') : 'No connectors found. Bind arrows to labeled components to show the request path.' },
                 { heading: 'Request flow', body: review.observation },
-                { heading: 'Main gap', body: review.gap },
-                { heading: 'Next change', body: review.improvement }
+                ...(review.gap ? [{ heading: 'Observed issue', body: review.gap }] : []),
+                { heading: 'Suggested refinement', body: review.improvement }
             ],
             code: '', language: '', followUps: ['Ask about this feedback', 'Draw a solution']
         });

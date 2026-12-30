@@ -50,11 +50,11 @@ it('stops after two invalid replies and never retries quotas', async () => {
 
 it('accepts editable components and rejects dangling connections', async () => {
     const service = new OpenAIService();
-    const graph = { summary: 'Route traffic.', nodes: ['Client', 'Gateway'], edges: [{ from: 0, to: 1 }] };
+    const graph = { summary: 'Route traffic.', nodes: ['Client', 'Gateway'], edges: [{ from: 0, to: 1, caption: 'Send message' }] };
     respond(graph);
     const result = await service.drawDesign('Chat', 'Messaging', 'Share a solution');
     expect(result.answer.diagram?.nodes).toEqual(graph.nodes);
-    respond({ ...graph, edges: [{ from: 0, to: 5 }] });
+    respond({ ...graph, edges: [{ from: 0, to: 5, caption: 'Send message' }] });
     await expect(service.drawDesign('Chat', 'Messaging', 'Draw a solution')).rejects.toThrow();
 });
 
@@ -64,4 +64,21 @@ it('sends the request flow as evidence and preserves it in the visible review', 
         [{ from: 'Client', to: 'API', direction: 'forward', caption: 'POST' }]);
     expect(JSON.parse(create.mock.calls[0][0].messages[1].content).connections).toEqual(['Client → API (POST)']);
     expect(result.content).toContain('Client → API (POST)');
+});
+
+it('requires a readable operation on each generated connector', async () => {
+    const service = new OpenAIService();
+    for (const caption of [undefined, '   ', 'x'.repeat(33)]) {
+        respond({ summary: 'Read through.', nodes: ['Cache', 'Database'], edges: [{ from: 0, to: 1, caption }] });
+        await expect(service.drawDesign('Links', 'Redirect', 'Draw a solution')).rejects.toThrow();
+    }
+});
+
+it.each(['', 'read on miss'])('allows a valid cache read without forcing an issue: %s', async caption => {
+    respond({ observation: 'Cache can fetch a record on a miss.', gap: '', improvement: 'Check expiration policy.' });
+    const result = await new OpenAIService().analyzeDesign('Links', 'Redirect', ['Cache', 'Database'], [],
+        [{ from: 'Cache', to: 'Database', direction: 'forward', caption }]);
+    expect(create.mock.calls[0][0].messages[0].content).toContain('Direction alone never proves an error');
+    expect(result.content).toContain('Cache → Database' + (caption ? ' (read on miss)' : ''));
+    expect(result.answer.sections.map(section => section.heading)).not.toContain('Observed issue');
 });
