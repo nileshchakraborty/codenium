@@ -1,5 +1,5 @@
 import { EventType } from '@ag-ui/core';
-import { answerSchema, answerText, recentHistory, tutorKinds } from '../shared/tutor';
+import { connectionSchema, type CanvasConnection, answerSchema, answerText, recentHistory, tutorKinds } from '../shared/tutor';
 import { z } from 'zod';
 import express from 'express';
 import cors from 'cors';
@@ -445,7 +445,7 @@ app.get('/api/system-design/solutions/:slug', async (req, res) => {
     }
 });
 
-async function handleSystemDesignChat(slug: string, message: string, history: any[], canvas: string[] = [], review = "") {
+async function handleSystemDesignChat(slug: string, message: string, history: any[], canvas: string[] = [], review = "", connections: CanvasConnection[] = []) {
     const problem = await systemDesignRepo.getProblemBySlug(slug);
     const solution = await systemDesignRepo.getSolution(slug);
     
@@ -474,12 +474,12 @@ async function handleSystemDesignChat(slug: string, message: string, history: an
     }
 
     const desc = contextParts.length > 0 ? contextParts.join('\n\n') : "System Design Problem";
-    const systemPrompt = 'Teach system design. For broad questions cover assumptions, requirements, one request flow, trade-offs and failure scenarios in 400–600 words. Only text labels are visible. Ask about uncertain connections. Use the latest review if relevant.';
+    const systemPrompt = 'Teach system design. For broad questions cover assumptions, requirements, one request flow, trade-offs and failure scenarios in 400–600 words. Use the current canvas connections as evidence. Only forward and both links establish direction. Null endpoints are unresolved. Use the latest review if relevant.';
     if (aiService.drawDesign && /\b(?:draw|sketch|diagram|share|show|give|provide)\b.{0,50}\b(?:solution|architecture|diagram|design)\b/i.test(message) &&
         !/\b(?:do not|don.t|without|no diagram|text only|explain only)\b/i.test(message)) {
         return aiService.drawDesign(title, desc, message);
     }
-    const context = JSON.stringify({ review, canvas, description: desc });
+    const context = JSON.stringify({ canvas, connections, review, description: desc });
     return aiService.answerQuestion(title, context, history || [], message, systemPrompt);
 }
 
@@ -496,7 +496,8 @@ const tutorState = z.object({
     kind: z.enum(tutorKinds),
     slug: z.string().min(1).max(160),
     editor: z.string().max(3500).default(''),
-    labels: z.array(z.string().max(100)).max(40).default([]),
+    labels: z.array(z.string().max(100)).max(80).default([]),
+    connections: z.array(connectionSchema).max(120).default([]),
     review: z.string().max(1600).default('')
 });
 
@@ -509,7 +510,7 @@ app.post('/api/ai/run', requireAuth, async (req, res) => {
     if (last?.role !== 'user' || typeof last.content !== 'string' || !last.content.trim()) {
         return res.status(400).json({ error: 'A question is required' });
     }
-    const { kind, slug, labels, review, editor } = state.data;
+    const { kind, slug, labels, connections, review, editor } = state.data;
     if (kind === 'review' && !labels.some(label => label.trim())) {
         return res.status(400).json({ error: 'Add component labels first' });
     }
@@ -523,10 +524,10 @@ app.post('/api/ai/run', requireAuth, async (req, res) => {
     try {
         const result = await (async () => {
             if (kind === 'coding') return problemService.chatWithTutor(slug, history, last.content, editor);
-            if (kind === 'design') return handleSystemDesignChat(slug, last.content, history, labels, review);
+            if (kind === 'design') return handleSystemDesignChat(slug, last.content, history, labels, review, connections);
             const problem = await systemDesignRepo.getProblemBySlug(slug);
             if (!problem) throw new Error('Unknown design');
-            return aiService.analyzeDesign(problem.title, problem.description, labels, problem.expectedComponents);
+            return aiService.analyzeDesign(problem.title, problem.description, labels, problem.expectedComponents, connections);
         })();
         if (result.error) throw new Error('Provider failed');
         const answer = answerSchema.parse(result.answer);

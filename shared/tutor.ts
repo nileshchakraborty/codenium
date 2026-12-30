@@ -1,5 +1,13 @@
 import { z } from 'zod';
 
+export const connectionSchema = z.object({
+    from: z.string().max(100).nullable(),
+    to: z.string().max(100).nullable(),
+    direction: z.enum(['forward', 'both', 'undirected']),
+    caption: z.string().max(100)
+}).strict();
+export type CanvasConnection = z.infer<typeof connectionSchema>;
+
 export const tutorKinds = ['coding', 'design', 'review'] as const;
 export type TutorKind = typeof tutorKinds[number];
 

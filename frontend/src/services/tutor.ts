@@ -1,4 +1,4 @@
-import { answerSchema, recentHistory, type TutorKind, type TutorMessage } from '../../../shared/tutor';
+import { type CanvasConnection, answerSchema, recentHistory, type TutorKind, type TutorMessage } from '../../../shared/tutor';
 import { getAuthToken } from '../utils/auth';
 
 export function decodeRun(body: string, runId: string): TutorMessage {
@@ -26,6 +26,7 @@ export async function askTutor(state: {
     slug: string;
     editor?: string;
     labels?: string[];
+    connections?: CanvasConnection[];
     review?: string;
 }, question: string, history: TutorMessage[] = []): Promise<TutorMessage> {
     const runId = crypto.randomUUID();

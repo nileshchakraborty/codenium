@@ -1,4 +1,4 @@
-import { diagramSchema, answerSchema, answerText, recentHistory } from '../../../../shared/tutor';
+import { type CanvasConnection, diagramSchema, answerSchema, answerText, recentHistory } from '../../../../shared/tutor';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import OpenAI from 'openai';
@@ -137,7 +137,7 @@ export class OpenAIService implements AIService {
     private async architectureReply(task: string, data: object, drawing: boolean) {
         const fields = drawing
             ? 'Return JSON with summary (short explanation), nodes (2 to 10 unique short component names in flow order), edges (1 to 16 objects with zero-based integer from and to indexing nodes). Connect every component. No self links.'
-            : 'Return JSON with three nonempty strings: observation, gap, improvement. Refer to a specific submitted label verbatim. Assess only the supplied labels. Never claim labels were omitted or request a diagram. Do not infer connections. Keep each field under 80 words.';
+            : 'Return JSON with three nonempty strings: observation, gap, improvement. Refer to a specific submitted label verbatim. Assess the supplied labels and connections. Never claim labels were omitted or request a diagram. Never invent links. Keep each field under 80 words.';
         const request = {
             model: this.model,
             messages: [
@@ -180,18 +180,23 @@ export class OpenAIService implements AIService {
         return { answer, response: answerText(answer) };
     }
 
-    async analyzeDesign(problemTitle: string, problemDesc: string, elements: string[], expectedComponents?: string[]) {
+    async analyzeDesign(problemTitle: string, problemDesc: string, elements: string[], expectedComponents?: string[], connections: CanvasConnection[] = []) {
         const labels = [...new Set(elements.map(label => label.trim()).filter(Boolean))];
         if (!labels.length) throw new Error('Add component labels first');
+        const evidence = connections.map(link => {
+            const arrow = { forward: '→', both: '↔', undirected: '—' }[link.direction];
+            return [link.from || '?', arrow, link.to || '?', link.caption && '(' + link.caption + ')'].filter(Boolean).join(' ');
+        });
         const review = await this.architectureReply(
-            'Review this learner’s architecture. submittedLabels is the actual canvas inventory. Compare it with the requirements. Explain one specific gap and how to fix it.',
-            { submittedLabels: labels, problemTitle, requirements: problemDesc.slice(0, 2400), expectedComponents }, false
+            'Review the actual request flow against the requirements. submittedLabels is the inventory. In observation, trace a specific request hop by hop through supplied connections in arrow direction. Use edge captions to distinguish reads, writes, replies and asynchronous events. A double arrow permits both directions, a plain line has unknown direction and ? means an unattached or unnamed endpoint. Never assume a path from label order or visual proximity. If no path is established say so. In gap identify one broken, reversed, disconnected or unverified hop and its impact. In improvement propose a precise change. Distinguish proposed connections from observed ones.',
+            { submittedLabels: labels, connections: evidence, problemTitle, requirements: problemDesc.slice(0, 2400), expectedComponents }, false
         );
         if (!('observation' in review)) throw new Error('Missing review');
         const answer = answerSchema.parse({
             title: 'Design review', summary: 'Canvas labels: ' + labels.join(' · '),
             sections: [
-                { heading: 'What is present', body: review.observation },
+                { heading: 'Canvas connections', body: evidence.length ? evidence.join('\n') : 'No connectors found. Bind arrows to labeled components to show the request path.' },
+                { heading: 'Request flow', body: review.observation },
                 { heading: 'Main gap', body: review.gap },
                 { heading: 'Next change', body: review.improvement }
             ],

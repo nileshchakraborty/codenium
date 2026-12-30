@@ -25,6 +25,7 @@ import { useTheme } from '../../../frontend/src/context/useTheme';
 import { useAuth } from '../../../frontend/src/context/AuthContextDefinition';
 import { SignInGate } from '../../../frontend/src/components/SignInGate';
 import { AuthUnlockModal } from '../../../frontend/src/components/AuthUnlockModal';
+import { canvasFlow } from './canvasFlow';
 import { drawSolution } from './drawSolution';
 import { askTutor } from '../../../frontend/src/services/tutor';
 import { TutorAnswer } from '../../../frontend/src/components/TutorAnswer';
@@ -153,7 +154,7 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
     try {
       const reply = await askTutor({
         kind: 'design', slug: problem.slug,
-        labels: getCanvasTextElements().slice(0, 40).map(label => label.slice(0, 100)),
+        ...getCanvasFlow(),
         review: analysisFeedback?.answer ? analysisFeedback.content.slice(0, 1600) : ''
       }, userMsg, history);
       if (reply.answer?.diagram && excalidrawAPI) {
@@ -180,18 +181,8 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
     }
   };
 
-  // Extract text elements from Excalidraw canvas
-  const getCanvasTextElements = useCallback((): string[] => {
-    if (!excalidrawAPI) return [];
-    try {
-      const elements = excalidrawAPI.getSceneElements();
-      return elements
-        .filter((el: Record<string, unknown>) => el.type === 'text' && !el.isDeleted)
-        .map((el: Record<string, unknown>) => String(el.originalText || el.text || "").trim())
-        .filter((text: string) => text && text.length > 0);
-    } catch {
-      return [];
-    }
+  const getCanvasFlow = useCallback(() => {
+    return canvasFlow(excalidrawAPI?.getSceneElements() || []);
   }, [excalidrawAPI]);
 
   // Analyze canvas architecture
@@ -202,19 +193,24 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
       return;
     }
 
-    const textElements = getCanvasTextElements();
-    if (textElements.length === 0) {
+    const snapshot = getCanvasFlow();
+    if (snapshot.labels.length === 0) {
       setAnalysisFeedback({ role: 'assistant', content: 'Add text labels to your design first, such as Load Balancer or Database.' });
       setShowAnalysisPanel(true);
       return;
     }
 
+    if (snapshot.labels.length > 80 || snapshot.connections.length > 120) {
+      setAnalysisFeedback({ role: 'assistant', content: 'Review up to 80 components and 120 connectors at a time. Split this design into smaller flows.' });
+      setShowAnalysisPanel(true);
+      return;
+    }
     setAnalysisLoading(true);
     setShowAnalysisPanel(true);
     try {
       const review = await askTutor({
         kind: 'review', slug: problem.slug,
-        labels: textElements.slice(0, 40).map(label => label.slice(0, 100))
+        ...snapshot
       }, 'Review my design');
       if (review.answer) {
         review.answer.followUps = ['Ask about this feedback', ...review.answer.followUps.filter(
@@ -225,7 +221,7 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
     } finally {
       setAnalysisLoading(false);
     }
-  }, [getCanvasTextElements, problem, accessToken]);
+  }, [getCanvasFlow, problem, accessToken]);
 
   return (
     <div className="system-design-playground">

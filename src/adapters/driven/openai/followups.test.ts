@@ -57,3 +57,11 @@ it('accepts editable components and rejects dangling connections', async () => {
     respond({ ...graph, edges: [{ from: 0, to: 5 }] });
     await expect(service.drawDesign('Chat', 'Messaging', 'Draw a solution')).rejects.toThrow();
 });
+
+it('sends the request flow as evidence and preserves it in the visible review', async () => {
+    respond({ observation: 'Client calls API.', gap: 'No persistence.', improvement: 'Connect storage.' });
+    const result = await new OpenAIService().analyzeDesign('Chat', 'Send messages', ['Client', 'API'], [],
+        [{ from: 'Client', to: 'API', direction: 'forward', caption: 'POST' }]);
+    expect(JSON.parse(create.mock.calls[0][0].messages[1].content).connections).toEqual(['Client → API (POST)']);
+    expect(result.content).toContain('Client → API (POST)');
+});
