@@ -475,7 +475,7 @@ async function handleSystemDesignChat(slug: string, message: string, history: an
 
     const desc = contextParts.length > 0 ? contextParts.join('\n\n') : "System Design Problem";
     const systemPrompt = 'Teach system design. For broad questions cover assumptions, requirements, one request flow, trade-offs and failure scenarios in 400–600 words. Only text labels are visible. Ask about uncertain connections. Use the latest review if relevant.';
-    const context = JSON.stringify({ canvas, review, description: desc });
+    const context = JSON.stringify({ review, canvas, description: desc });
     return aiService.answerQuestion(title, context, history || [], message, systemPrompt);
 }
 

@@ -11,7 +11,9 @@ export function TutorAnswer({ message, onAction, busy }: Props) {
     const [copied, setCopied] = useState(false);
     const { answer, retry, content } = message;
     const actions = retry ? ['Retry'] : [...(answer?.followUps || [])];
-    if (answer && onAction && !actions.some(action => /guid|step by step/i.test(action))) {
+    if (answer && onAction && !actions.includes('Show the full solution')) {
+        const guidedIndex = actions.findIndex(action => /guid|step by step/i.test(action));
+        if (guidedIndex >= 0) actions.splice(guidedIndex, 1);
         actions.splice(2, 1, 'Guide me step by step');
     }
     return <div className="space-y-3 text-sm leading-relaxed break-words min-w-0" data-tutor-answer={answer ? 'structured' : 'text'}>
