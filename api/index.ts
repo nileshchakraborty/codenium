@@ -810,6 +810,15 @@ app.get('/api/solutions/:slug', async (req, res) => {
 app.post('/api/execute', requireAuth, async (req, res) => {
     try {
         const { code, testCases, language, referenceCode, constraints } = req.body;
+        if (process.env.VERCEL && (language || 'python').toLowerCase() === 'python') {
+            const response = await fetch('https://codenium.vercel.app/api/python-execute', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code, testCases }),
+                signal: AbortSignal.timeout(30000)
+            });
+            return res.status(response.status).json(await response.json());
+        }
         const result = await problemService.executeCode(code, testCases, language, referenceCode, constraints);
         res.json(result);
     } catch (e: any) {
@@ -864,7 +873,7 @@ app.post('/api/generate', requireAuth, async (req, res) => {
 // Register job processors
 jobQueue.registerProcessor('execute', async (job: Job) => {
     const { code, testCases } = job.payload as { code: string; testCases?: any[] };
-    return await problemService.executeCode(code, testCases || []);
+    return await problemService.executeCode(code, testCases || [], typeof job.payload.language === "string" ? job.payload.language : undefined);
 });
 
 jobQueue.registerProcessor('ai_tutor', async (job: Job) => {

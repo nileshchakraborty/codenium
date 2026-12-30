@@ -13,5 +13,6 @@ export interface Solution {
     testCases: any[];
     hints?: string[];
     generated?: boolean;
+    implementations?: Record<string, { code: string }>;
     language?: string;
 }

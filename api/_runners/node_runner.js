@@ -70,7 +70,9 @@ async function main() {
                 let args;
                 try {
                     // Try to parse input if it looks like JSON/Array, otherwise treat as single string
-                    if (test.input.trim().startsWith('[')) {
+                    if (typeof test.input !== "string") {
+                        args = test.input;
+                    } else if (test.input.trim().startsWith('[')) {
                         args = JSON.parse(test.input);
                     } else {
                         // Fallback mechanism or throw
@@ -116,7 +118,7 @@ async function main() {
                 }
             }
 
-            console.log(JSON.stringify({ success: true, results }));
+            console.log(JSON.stringify({ success: true, passed: results.every(r => r.passed), results }));
 
         } catch (e) {
             console.error(e);

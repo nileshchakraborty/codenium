@@ -1,3 +1,9 @@
+import { Pool } from 'pg';
+
+const generatedStore = process.env.DATABASE_URL
+    ? new Pool({ connectionString: process.env.DATABASE_URL, max: 2, connectionTimeoutMillis: 5000 })
+    : null;
+
 import { Problem, Solution } from '../../../domain/entities/Problem';
 import { ProblemRepository } from '../../../domain/ports/ProblemRepository';
 import { FileProblemRepository } from '../fs/FileProblemRepository';
@@ -165,6 +171,17 @@ export class TieredProblemRepository implements ProblemRepository {
     async getSolution(slug: string): Promise<Solution | null> {
         const cacheKey = SOLUTIONS_CACHE_PREFIX + slug;
 
+        if (generatedStore) {
+            try {
+                const { rows } = await generatedStore.query(
+                    'SELECT data FROM public.codenium_generated_solutions WHERE slug = $1', [slug]
+                );
+                if (rows.length) return rows[0].data;
+            } catch (error) {
+                console.error('Generated solution lookup failed', (error as Error).name);
+            }
+        }
+
         // L2: Redis
         const cached = await redisService.get<Solution>(cacheKey);
         if (cached) return cached;
@@ -198,25 +215,23 @@ export class TieredProblemRepository implements ProblemRepository {
     }
 
     async saveSolution(slug: string, solution: Solution): Promise<void> {
-        // Update L1/L2
-        const cacheKey = SOLUTIONS_CACHE_PREFIX + slug;
-        await redisService.set(cacheKey, solution, CACHE_TTL);
-
-        // Update L4: Supabase
-        if (supabase) {
-            const row = {
-                slug,
-                code: solution.code,
-                language: solution.language || 'python',
-                data: solution
-            };
-            const { error } = await supabase.from('solutions').upsert(row);
-            if (error) console.error('Failed to save to Supabase:', error);
-        } else {
-            console.warn('[TieredRepo] Supabase client not initialized, skipping DB save');
+        if (generatedStore) {
+            await generatedStore.query(
+                'INSERT INTO public.codenium_generated_solutions (slug, data) VALUES ($1, $2) ON CONFLICT (slug) DO UPDATE SET data = EXCLUDED.data',
+                [slug, solution]
+            );
+            return;
         }
 
-        // Update L3: File (Async)
-        this.fileRepo.saveSolution(slug, solution).catch(e => console.error('File save failed', e));
+        if (supabase) {
+            const { error } = await supabase.from('solutions').upsert({
+                slug, code: solution.code, language: solution.language || 'python', data: solution
+            });
+            if (error) throw error;
+        } else {
+            if (process.env.VERCEL) throw new Error('Solution storage is unavailable');
+            await this.fileRepo.saveSolution(slug, solution);
+        }
+        await redisService.set(SOLUTIONS_CACHE_PREFIX + slug, solution, CACHE_TTL);
     }
 }

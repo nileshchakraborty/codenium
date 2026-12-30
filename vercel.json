@@ -33,7 +33,7 @@
     "functions": {
         "api/index.ts": {
             "maxDuration": 60,
-            "includeFiles": "api/data/*.json"
+            "includeFiles": "api/{data/*.json,_runners/node_runner.js}"
         }
     }
 }

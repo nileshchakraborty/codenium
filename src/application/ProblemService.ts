@@ -47,13 +47,22 @@ export class ProblemService {
 
         if (aiResult.error) throw new Error(aiResult.error);
 
-        // Map AI result to Solution entity
-        const solution: any = {
+        if (typeof aiResult.code !== 'string' || !aiResult.code.trim()) {
+            throw new Error('The model returned an empty solution');
+        }
+        const existing = await this.problemRepo.getSolution(slug);
+        const solution = {
+            ...existing,
             slug,
             title: problem.title,
-            code: aiResult.code,
-            testCases: [], // AI doesn't generate test cases yet, maybe keep empty or ask AI? 
-            hints: [],
+            code: existing?.code || aiResult.code,
+            language: existing?.code ? existing.language || 'python' : 'javascript',
+            implementations: {
+                ...existing?.implementations,
+                javascript: { ...existing?.implementations?.javascript, code: aiResult.code }
+            },
+            testCases: existing?.testCases || [],
+            hints: existing?.hints || [],
             generated: true,
             timeComplexity: aiResult.timeComplexity,
             spaceComplexity: aiResult.spaceComplexity,

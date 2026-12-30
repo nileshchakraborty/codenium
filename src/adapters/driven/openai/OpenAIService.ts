@@ -86,7 +86,7 @@ export class OpenAIService implements AIService {
         try {
             const completion = await this.openai.chat.completions.create({
                 messages: [
-                    { role: "system", content: "You are an expert algorithm engineer. Generate a solution for the given problem. Return ONLY a JSON object with keys: 'code', 'timeComplexity', 'spaceComplexity', 'explanation'. The 'code' should be a complete valid javascript/typescript function. Do not wrap in markdown." },
+                    { role: "system", content: "You are an expert algorithm engineer. Generate a solution for the given problem. Return ONLY a JSON object with keys: 'code', 'timeComplexity', 'spaceComplexity', 'explanation'. The 'code' should be a complete valid JavaScript function declaration starting with function, using plain JavaScript. Do not wrap in markdown." },
                     { role: "user", content: `Problem: ${problemTitle}\n${problemDesc}` }
                 ],
                 model: this.model,
