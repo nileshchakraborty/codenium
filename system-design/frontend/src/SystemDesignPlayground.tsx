@@ -159,7 +159,7 @@ const SystemDesignPlayground: React.FC<SystemDesignPlaygroundProps> = ({ problem
       }, userMsg, history);
       if (reply.answer?.diagram && excalidrawAPI) {
         try {
-          drawSolution(excalidrawAPI, reply.answer.diagram);
+          await drawSolution(excalidrawAPI, reply.answer.diagram);
           reply.answer.title = 'Drawn on canvas · ' + reply.answer.title;
         } catch {
           reply.answer.title = 'Could not draw on the canvas';

@@ -2,32 +2,34 @@ import { CaptureUpdateAction, convertToExcalidrawElements, getCommonBounds } fro
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import type { ArchitectureDiagram } from '../../../shared/tutor';
 
-export function drawSolution(api: ExcalidrawImperativeAPI, diagram: ArchitectureDiagram) {
+export async function drawSolution(api: ExcalidrawImperativeAPI, diagram: ArchitectureDiagram) {
+    const { solutionLayout } = await import('./solutionLayout');
+    const { nodes: positions, routes } = await solutionLayout(diagram);
     const existing = api.getSceneElements();
     const [, top, right] = existing.length ? getCommonBounds(existing) : [0, 0, 0];
     const origin = existing.length ? right + 160 : 0;
     const nodes = diagram.nodes.map((text, i) => {
-        const row = Math.floor(i / 3);
-        const column = row % 2 ? 2 - i % 3 : i % 3;
         return {
             id: crypto.randomUUID(), type: 'rectangle' as const,
-            x: origin + column * 415, y: top + row * 255,
+            x: origin + positions[i].x, y: top + positions[i].y,
             width: 215, height: 100, backgroundColor: '#dbeafe', strokeColor: '#364fc7',
             label: { text, fontSize: 17, color: '#1e293b' }
         };
     });
-    const arrows = diagram.edges.map(({ from, to, caption }) => {
+    const arrows = diagram.edges.map(({ from, to, caption }, i) => {
         const start = nodes[from];
         const end = nodes[to];
-        const dx = end.x - start.x;
-        const dy = end.y - start.y;
-        const inset = Math.min(115 / Math.abs(dx), 58 / Math.abs(dy));
+        const route = routes[i];
+        const first = route[0];
+        const points = route.map(({ x, y }): [number, number] => [x - first.x, y - first.y]);
+        const xs = points.map(point => point[0]);
+        const ys = points.map(point => point[1]);
         return {
             type: 'arrow' as const,
             label: { text: caption, fontSize: 14, color: '#334155' },
-            x: start.x + 107.5 + dx * inset, y: start.y + 50 + dy * inset,
-            width: Math.abs(dx * (1 - 2 * inset)), height: Math.abs(dy * (1 - 2 * inset)),
-            points: [[0, 0], [dx * (1 - 2 * inset), dy * (1 - 2 * inset)]] as [number, number][],
+            x: origin + first.x, y: top + first.y,
+            width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys),
+            points,
             start: { id: start.id }, end: { id: end.id }, strokeColor: '#475569'
         };
     });
